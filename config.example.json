@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "swagger-api": {
+      "type": "streamable-http",
+      "url": "http://your-mcp-server:3000/mcp"
+    }
+  }
+}

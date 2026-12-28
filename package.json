@@ -1,0 +1,38 @@
+{
+  "name": "swagger-search-mcp",
+  "version": "2.2.0",
+  "description": "Multi-backend OpenAPI/Swagger Search & Minimal Dereference MCP Server",
+  "main": "run.js",
+  "bin": {
+    "swagger-search-mcp": "run.js"
+  },
+  "files": [
+    "run.js",
+    "src",
+    "swagger.sources.example.json",
+    "config.example.json",
+    "README.md",
+    "LICENSE"
+  ],
+  "type": "module",
+  "scripts": {
+    "start": "node run.js",
+    "start:http": "node run.js --http",
+    "self-test": "node run.js --test",
+    "test": "node --test tests/*.test.js"
+  },
+  "keywords": [
+    "mcp",
+    "swagger",
+    "openapi",
+    "api-search"
+  ],
+  "author": "猫头",
+  "license": "MIT",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.25.0"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

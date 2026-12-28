@@ -1,0 +1,16 @@
+{
+  "sources": [
+    {
+      "id": "service-a",
+      "name": "示例后端 A",
+      "description": "负责核心业务接口（写清楚业务范围有助于 AI 准确选择后端）",
+      "url": "http://your-backend-host:8080/swagger/v1/swagger.json"
+    },
+    {
+      "id": "service-b",
+      "name": "示例后端 B",
+      "description": "负责教学/课程/用户等业务接口",
+      "url": "http://your-backend-host:8081/swagger/swagger.json"
+    }
+  ]
+}

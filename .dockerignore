@@ -1,0 +1,14 @@
+node_modules
+.git
+.gitignore
+tests
+docs
+cache
+*.log
+.env
+.env.*
+swagger.sources.json
+.swagger.sources.local.json
+non_existent_mock_cache.json
+.DS_Store
+Thumbs.db

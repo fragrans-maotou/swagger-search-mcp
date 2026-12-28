@@ -1,0 +1,24 @@
+# 团队真实后端地址与本机私有运行时配置（请参考 swagger.sources.example.json）
+swagger.sources.json
+.swagger.sources.local.json
+
+# 缓存（spec 可能很大）
+cache/
+
+# 依赖
+node_modules/
+
+# 环境变量与日志
+.env
+.env.*
+*.log
+
+# 系统临时文件
+.DS_Store
+Thumbs.db
+
+# 测试残留
+non_existent_mock_cache.json
+
+# 临时文件
+*.tmp

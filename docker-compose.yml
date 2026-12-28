@@ -1,0 +1,30 @@
+services:
+  swagger-search-mcp:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: swagger-search-mcp
+    restart: unless-stopped
+    ports:
+      - "${MCP_HTTP_PORT:-3000}:3000"
+    environment:
+      TZ: Asia/Shanghai
+      MCP_TRANSPORT: http
+      MCP_HTTP_HOST: 0.0.0.0
+      MCP_HTTP_PORT: 3000
+      # 远程模式下默认禁止 add_backend/remove_backend 修改服务端磁盘配置文件
+      # 每个用户通过 Header/URL 或 add_backend 接入的后端仅在自己的会话内生效
+      SWAGGER_DISABLE_PERSIST: "true"
+      SWAGGER_CACHE_TTL: ${SWAGGER_CACHE_TTL:-0}
+      # 可选：网关访问密钥（为空则不鉴权）
+      MCP_AUTH_TOKEN: ${MCP_AUTH_TOKEN:-}
+      # 可选：服务端预置共享后端（格式：id|名称|url|业务说明）
+      SWAGGER_SOURCE_1: ${SWAGGER_SOURCE_1:-}
+      SWAGGER_SOURCE_2: ${SWAGGER_SOURCE_2:-}
+    # 可选：挂载团队共享的后端配置文件与持久化缓存目录
+    # volumes:
+    #   - ./swagger.sources.json:/app/swagger.sources.json:ro
+    #   - swagger-cache:/app/cache
+
+# volumes:
+#   swagger-cache:
