@@ -119,8 +119,8 @@ docker compose down
         "type": "streamable-http",
         "url": "http://你的MCP服务器IP:3000/mcp",
         "headers": {
-          "X-Swagger-Source-1": "service-a|ServiceA|http://your-dev-host:8080/swagger/v1/swagger.json|medical",
-          "X-Swagger-Source-2": "service-b|ServiceB|http://your-dev-host:8081/swagger/swagger.json|teaching"
+          "X-Swagger-Source-1": "service-a|OrderService|http://your-dev-host:8080/swagger/v1/swagger.json|order and payment APIs",
+          "X-Swagger-Source-2": "service-b|TeachService|http://your-dev-host:8081/swagger/swagger.json|course and exam APIs"
         }
       }
     }
@@ -140,11 +140,42 @@ docker compose down
     "mcpServers": {
       "swagger-api": {
         "type": "sse",
-        "url": "http://你的MCP服务器IP:3000/sse?source_1=service-a|服务A|http://your-dev-host:8080/swagger/v1/swagger.json&source_2=service-b|服务B|http://your-dev-host:8081/swagger/swagger.json"
+        "url": "http://你的MCP服务器IP:3000/sse?source_1=service-a|订单服务|http://your-dev-host:8080/swagger/v1/swagger.json|订单与支付接口&source_2=service-b|教学服务|http://your-dev-host:8081/swagger/swagger.json|课程与考试接口"
       }
     }
   }
   ```
+
+#### 后端字符串格式说明（`id|名称|url|业务说明`）
+
+无论是 `X-Swagger-Source-1..N`、`?source_1=...` 还是环境变量 `SWAGGER_SOURCE_1..N`，都共用同一套 `|` 分隔格式。四个位置分别代表：
+
+| 位置 | 字段名 | 必填 | 实际作用（给谁看 / 用来干什么） |
+| :--- | :--- | :--- | :--- |
+| 第 1 段 | `id` | 必填 | **后端唯一标识**。用作 `search_apis` / `get_api_detail` 等工具的 `backend` 参数取值、返回结果里的 `backend` 字段、去重/覆盖键，以及共享模式下的缓存文件名（`cache/<id>.json`）。 |
+| 第 2 段 | `name` | 可选 | **展示名称**。展示在 `list_backends` 和工具描述中，方便人眼和 AI 快速识别这是哪个服务（省略时默认等于 `id`）。 |
+| 第 3 段 | `url` | 必填 | **Swagger / OpenAPI 文档地址**。支持 `swagger.json` / `v1/swagger.json` / `v3/api-docs`，也支持直接填 Swagger UI 页面（会自动发现真实 spec URL）。 |
+| 第 4 段 | `description` | 可选 | **业务职责说明（不是别名）**。会直接注入 `list_backends` 的工具描述中，让 AI 在多后端场景下能准确判断「某个功能该去哪个后端搜」。 |
+
+支持的 4 种写法（完整写法与简写都会被自动识别）：
+
+```text
+# 1. 完整写法（推荐，多后端时 AI 选后端最准）
+id|名称|url|业务说明
+例：service-a|订单服务|http://your-dev-host:8080/swagger/v1/swagger.json|负责订单、支付、退款接口
+
+# 2. 省略名称（name 自动取 id）
+id|url|业务说明
+例：service-a|http://your-dev-host:8080/swagger/v1/swagger.json|负责订单与支付接口
+
+# 3. 极简写法（只要 id 和地址）
+id|url
+例：service-a|http://your-dev-host:8080/swagger/v1/swagger.json
+
+# 4. 裸 URL（id 自动根据 URL 生成）
+url
+例：http://your-dev-host:8080/swagger/v1/swagger.json
+```
 
 #### 接入方式 3：对话中调用 `add_backend` 临时添加
 
