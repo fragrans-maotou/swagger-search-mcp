@@ -27,27 +27,74 @@ function normalizeExtraSource(item) {
   };
 }
 
+function safeDecodeSegment(s) {
+  const str = String(s ?? "");
+  if (!/%[0-9a-fA-F]{2}/.test(str)) return str;
+  try {
+    return decodeURIComponent(str);
+  } catch {
+    return str;
+  }
+}
+
+function maybeDecodeBase64(raw) {
+  const str = String(raw ?? "").trim();
+  if (!/^base64:/i.test(str)) return str;
+  try {
+    return Buffer.from(str.slice(7).trim(), "base64").toString("utf-8").trim();
+  } catch {
+    return str;
+  }
+}
+
+function parseHeaderSourceString(raw) {
+  const decoded = maybeDecodeBase64(raw);
+  const parsed = parseSourceString(decoded);
+  if (!parsed) return null;
+  return {
+    id: safeDecodeSegment(parsed.id),
+    name: safeDecodeSegment(parsed.name),
+    description: safeDecodeSegment(parsed.description),
+    url: parsed.url
+  };
+}
+
+function compareTrailingNumber(a, b) {
+  const na = a.match(/(\d+)$/);
+  const nb = b.match(/(\d+)$/);
+  if (na && nb) return Number(na[1]) - Number(nb[1]);
+  if (na) return -1;
+  if (nb) return 1;
+  return a.localeCompare(b);
+}
+
 /**
  * 从 HTTP 请求头或 URL 查询参数提取当前客户端/会话专属的 Swagger 后端。
  * 支持：
- * 1. Header `X-Swagger-Sources`: JSON 数组，或分号 `;` 分隔的 "id|name|url|desc" 列表
- * 2. Header `X-Swagger-Source`:  单条 "id|name|url|desc" / "id|url" / "url"
- * 3. Query  `?source=...`:       可重复传多个，格式同上
- * 4. Query  `?url=http://...`:   单后端简写（可选配合 `id`, `name`, `description`）
+ * 1. Header `X-Swagger-Sources`:      JSON 数组，或分号 `;` 分隔的 "id|name|url|desc" 列表（支持 `base64:` 与 URL 编码）
+ * 2. Header `X-Swagger-Source`:       单条 "id|name|url|desc" / "id|url" / "url"
+ * 3. Header `X-Swagger-Source-1..N`:  编号式多后端（与环境变量 SWAGGER_SOURCE_1..N 对齐，支持 `X-Swagger-Source_1`）
+ * 4. Query  `?source=...`:            可重复传多个，格式同上
+ * 5. Query  `?source_1=...&source_2=`: 编号式查询参数（支持 `source1`, `source-1`, `source_1`）
+ * 6. Query  `?url=http://...`:        单后端简写（可选配合 `id`, `name`, `description`）
+ *
+ * 注意：HTTP Header 按规范不能包含未编码的中文（ByteString 限制），
+ * 若需在 Header 中传递中文名称或说明，请使用 URL 编码或 `base64:<utf8-base64>` 前缀。
  */
 export function extractSourcesFromReq(req, urlObj) {
-  const out = [];
+  const map = new Map();
   const push = (item) => {
     const norm = normalizeExtraSource(item);
-    if (norm) out.push(norm);
+    if (norm) map.set(norm.id, norm);
   };
 
   // 1. Header: X-Swagger-Sources (JSON array or ';'-separated strings)
   const rawSources = headerString(req, "x-swagger-sources");
   if (rawSources) {
-    if (rawSources.startsWith("[") || rawSources.startsWith("{")) {
+    const decodedSources = maybeDecodeBase64(rawSources);
+    if (decodedSources.startsWith("[") || decodedSources.startsWith("{")) {
       try {
-        const parsed = JSON.parse(rawSources);
+        const parsed = JSON.parse(decodedSources);
         const list = Array.isArray(parsed) ? parsed : parsed?.sources;
         if (Array.isArray(list)) {
           for (const item of list) push(item);
@@ -56,8 +103,8 @@ export function extractSourcesFromReq(req, urlObj) {
         // 忽略非法 JSON 头，避免一次客户端配置错误导致整个请求崩溃
       }
     } else {
-      for (const seg of rawSources.split(";")) {
-        const parsed = parseSourceString(seg.trim());
+      for (const seg of decodedSources.split(";")) {
+        const parsed = parseHeaderSourceString(seg.trim());
         if (parsed) push(parsed);
       }
     }
@@ -66,17 +113,39 @@ export function extractSourcesFromReq(req, urlObj) {
   // 2. Header: X-Swagger-Source (single string)
   const rawSingle = headerString(req, "x-swagger-source");
   if (rawSingle) {
-    const parsed = parseSourceString(rawSingle);
+    const parsed = parseHeaderSourceString(rawSingle);
     if (parsed) push(parsed);
   }
 
-  // 3. Query: ?source=... (repeatable)
+  // 3. Header: X-Swagger-Source-1 / -2 / ... (or X-Swagger-Source_1)
+  const numberedHeaderKeys = Object.keys(req.headers || {})
+    .filter((k) => /^x-swagger-source[-_].+/i.test(k))
+    .sort(compareTrailingNumber);
+  for (const key of numberedHeaderKeys) {
+    const val = headerString(req, key);
+    if (!val) continue;
+    const parsed = parseHeaderSourceString(val);
+    if (parsed) push(parsed);
+  }
+
+  // 4. Query: ?source=... (repeatable)
   for (const val of urlObj.searchParams.getAll("source")) {
     const parsed = parseSourceString(val);
     if (parsed) push(parsed);
   }
 
-  // 4. Query: ?url=http://... (optional id, name, description)
+  // 5. Query: ?source_1=...&source_2=... (or source1, source-1)
+  const numberedQueryKeys = Array.from(new Set(urlObj.searchParams.keys()))
+    .filter((k) => /^source[-_]?\d+$/i.test(k))
+    .sort(compareTrailingNumber);
+  for (const key of numberedQueryKeys) {
+    for (const val of urlObj.searchParams.getAll(key)) {
+      const parsed = parseSourceString(val);
+      if (parsed) push(parsed);
+    }
+  }
+
+  // 6. Query: ?url=http://... (optional id, name, description)
   const qUrl = urlObj.searchParams.get("url")?.trim();
   if (qUrl) {
     push({
@@ -87,16 +156,31 @@ export function extractSourcesFromReq(req, urlObj) {
     });
   }
 
-  return out;
+  return [...map.values()];
 }
 
-function setCorsHeaders(res) {
+function setCorsHeaders(req, res) {
+  const allowHeaders = [
+    "Content-Type",
+    "Authorization",
+    "X-MCP-Token",
+    "mcp-session-id",
+    "Last-Event-ID",
+    "X-Swagger-Sources",
+    "X-Swagger-Source"
+  ];
+  const reqHeaders = headerString(req, "access-control-request-headers");
+  if (reqHeaders) {
+    for (const h of reqHeaders.split(",")) {
+      const trimmed = h.trim();
+      if (/^x-swagger-source/i.test(trimmed) && !allowHeaders.some((a) => a.toLowerCase() === trimmed.toLowerCase())) {
+        allowHeaders.push(trimmed);
+      }
+    }
+  }
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
-  res.setHeader(
-    "Access-Control-Allow-Headers",
-    "Content-Type, Authorization, X-MCP-Token, mcp-session-id, Last-Event-ID, X-Swagger-Sources, X-Swagger-Source"
-  );
+  res.setHeader("Access-Control-Allow-Headers", allowHeaders.join(", "));
   res.setHeader("Access-Control-Expose-Headers", "mcp-session-id");
 }
 
@@ -163,7 +247,7 @@ export async function startHttpServer(baseRegistry, options = {}) {
   cleanupTimer.unref();
 
   const server = http.createServer(async (req, res) => {
-    setCorsHeaders(res);
+    setCorsHeaders(req, res);
 
     if (req.method === "OPTIONS") {
       res.writeHead(204);

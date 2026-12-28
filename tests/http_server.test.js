@@ -17,7 +17,7 @@ process.env.SWAGGER_CACHE_DIR = tempCacheDir;
 
 const { SourceStore } = await import("../src/store.js");
 const { SwaggerRegistry } = await import("../src/registry.js");
-const { startHttpServer } = await import("../src/httpServer.js");
+const { startHttpServer, extractSourcesFromReq } = await import("../src/httpServer.js");
 
 const sharedSpec = {
   openapi: "3.0.1",
@@ -245,9 +245,74 @@ test("远程 HTTP/SSE 中心服务支持 /health、鉴权、instructions、Strea
       await clientA.close().catch(() => {});
       await clientB.close().catch(() => {});
     }
+
+    // 5. Client C 通过编号式 Headers X-Swagger-Source-1 / -2 一次传入多个后端（含 URL 编码与 base64 中文）
+    const clientC = new Client({ name: "client-c", version: "1.0.0" });
+    const encodedName1 = encodeURIComponent("订单服务");
+    const encodedDesc1 = encodeURIComponent("订单与支付");
+    const b64Source2 = `base64:${Buffer.from(`svc2|教学服务|${devUrl}|课程与考试`, "utf-8").toString("base64")}`;
+    const transportC = new StreamableHTTPClientTransport(new URL(`${mcpBase}/mcp`), {
+      requestInit: {
+        headers: {
+          Authorization: "Bearer test-secret",
+          "X-Swagger-Source-1": `svc1|${encodedName1}|${devUrl}|${encodedDesc1}`,
+          "X-Swagger-Source-2": b64Source2
+        }
+      }
+    });
+    await clientC.connect(transportC);
+    try {
+      const listC = JSON.parse((await clientC.callTool({ name: "list_backends", arguments: {} })).content[0].text);
+      assert.deepEqual(
+        listC.backends.map((b) => b.id).sort(),
+        ["shared", "svc1", "svc2"]
+      );
+      assert.equal(listC.backends.find((b) => b.id === "svc1").name, "订单服务");
+      assert.equal(listC.backends.find((b) => b.id === "svc1").description, "订单与支付");
+      assert.equal(listC.backends.find((b) => b.id === "svc2").name, "教学服务");
+      assert.equal(listC.backends.find((b) => b.id === "svc2").description, "课程与考试");
+    } finally {
+      await clientC.close().catch(() => {});
+    }
+
+    // 6. CORS OPTIONS 预检应动态放行 X-Swagger-Source-1 / -2
+    const preflightRes = await fetch(`${mcpBase}/mcp`, {
+      method: "OPTIONS",
+      headers: {
+        "Access-Control-Request-Headers": "authorization, x-swagger-source-1, x-swagger-source-2"
+      }
+    });
+    assert.equal(preflightRes.status, 204);
+    const allowHeaders = preflightRes.headers.get("access-control-allow-headers") || "";
+    assert.match(allowHeaders, /x-swagger-source-1/i);
+    assert.match(allowHeaders, /x-swagger-source-2/i);
   } finally {
     await httpHandle.close();
     await new Promise((resolve) => mockSwagger.close(resolve));
     await fsPromises.rm(tempDir, { recursive: true, force: true });
   }
+});
+
+test("extractSourcesFromReq 支持编号式 Header、分号分隔、URL 编码/base64 中文及多 query 参数", () => {
+  const b64 = `base64:${Buffer.from("b2|中文二|http://h2/swagger.json|说明二", "utf-8").toString("base64")}`;
+  const req = {
+    headers: {
+      "x-swagger-source-10": "b10|Ten|http://h10/swagger.json",
+      "x-swagger-source-1": `b1|${encodeURIComponent("中文一")}|http://h1/swagger.json|${encodeURIComponent("说明一")}`,
+      "x-swagger-source-2": b64,
+      "x-swagger-sources": "s1|http://s1/a.json;s2|S2|http://s2/a.json|desc2"
+    }
+  };
+  const urlObj = new URL(
+    "http://localhost:3000/sse?source=q1|Q1|http://q1/a.json&source=q2|http://q2/a.json&source_1=n1|http://n1/a.json&source_10=n10|http://n10/a.json&source_2=n2|http://n2/a.json"
+  );
+  const sources = extractSourcesFromReq(req, urlObj);
+  assert.deepEqual(
+    sources.map((s) => s.id),
+    ["s1", "s2", "b1", "b2", "b10", "q1", "q2", "n1", "n2", "n10"]
+  );
+  assert.equal(sources.find((s) => s.id === "b1").name, "中文一");
+  assert.equal(sources.find((s) => s.id === "b1").description, "说明一");
+  assert.equal(sources.find((s) => s.id === "b2").name, "中文二");
+  assert.equal(sources.find((s) => s.id === "b2").description, "说明二");
 });

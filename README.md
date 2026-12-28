@@ -109,9 +109,9 @@ docker compose down
 
 > 若服务端启用了 `MCP_AUTH_TOKEN`，在配置中增加 `"headers": { "Authorization": "Bearer 你的服务端密钥" }` 即可。
 
-#### 接入方式 2：通过 `headers` 或 URL 参数自带个人/开发后端（会话级隔离）
+#### 接入方式 2：通过 `headers` 或 URL 参数自带多个个人/开发后端（会话级隔离）
 
-- **Headers 方式**：
+- **Headers 方式（推荐，支持 `X-Swagger-Source-1..N` 编号式多个后端，与本地 `SWAGGER_SOURCE_1..N` 风格一致）**：
   ```json
   {
     "mcpServers": {
@@ -119,21 +119,28 @@ docker compose down
         "type": "streamable-http",
         "url": "http://你的MCP服务器IP:3000/mcp",
         "headers": {
-          "X-Swagger-Source": "my-dev|本地联调|http://your-dev-host:8080/swagger/v1/swagger.json|个人联调"
+          "X-Swagger-Source-1": "service-a|ServiceA|http://your-dev-host:8080/swagger/v1/swagger.json|medical",
+          "X-Swagger-Source-2": "service-b|ServiceB|http://your-dev-host:8081/swagger/swagger.json|teaching"
         }
       }
     }
   }
   ```
-  也支持 `X-Swagger-Sources` 传入 JSON 数组或分号 `;` 分隔的多条后端字符串。
+  - 也支持简写 `"service-a|http://your-dev-host:8080/swagger/v1/swagger.json"` 或单条 `X-Swagger-Source`；
+  - 也支持 `X-Swagger-Sources` 传入分号 `;` 分隔的多条字符串或 JSON 数组。
 
-- **URL 查询参数方式（适合 SSE 客户端或仅支持填 URL 的客户端）**：
+> [!TIP]
+> **关于 HTTP Header 里的中文**：HTTP 协议规范规定 Header 值不能直接包含未编码的中文字符（Node / Cursor / Antigravity 客户端会报 `ByteString` 错误）。
+> - 在 `headers` 中，推荐写 **英文名称/说明**、简写 `id|url`，或使用 **URL 编码** / **`base64:<utf8-base64>` 前缀**（服务端会自动解码还原中文）。
+> - 如果想直接写明文中文名称和说明，有三种更省心的方式：① 配在服务端环境变量 `SWAGGER_SOURCE_1..N` 或 `swagger.sources.json`（全员共享，无编码限制）；② 写在下方 URL 查询参数 `?source=...` 里；③ 对话中调用 `add_backend`。
+
+- **URL 查询参数方式（适合 SSE 客户端或仅支持填 URL 的客户端，支持重复 `?source=` 或 `?source_1=&source_2=`）**：
   ```json
   {
     "mcpServers": {
       "swagger-api": {
         "type": "sse",
-        "url": "http://你的MCP服务器IP:3000/sse?source=my-dev|本地联调|http://your-dev-host:8080/swagger/v1/swagger.json"
+        "url": "http://你的MCP服务器IP:3000/sse?source_1=service-a|服务A|http://your-dev-host:8080/swagger/v1/swagger.json&source_2=service-b|服务B|http://your-dev-host:8081/swagger/swagger.json"
       }
     }
   }
